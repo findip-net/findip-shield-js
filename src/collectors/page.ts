@@ -28,7 +28,7 @@ export function collectPageContext(): PageContext {
   }
 
   return {
-    url: location.href,
+    url: pageUrlWithoutQuery(location.href),
     path: location.pathname,
     title: typeof document !== 'undefined' ? document.title : '',
     referrer: typeof document !== 'undefined' ? document.referrer : '',
@@ -69,4 +69,23 @@ export function getPagePath(): string {
 export function getPageTitle(): string {
   if (typeof document === 'undefined') return '';
   return document.title.toLowerCase();
+}
+
+/**
+ * The page address the SDK reports: scheme, host and path. Query strings and
+ * fragments often carry login tokens, OAuth access tokens, or reset and
+ * cart-recovery links with emails, so they never leave the page. UTM values
+ * and gclid/fbclid presence are read separately by parseUtm.
+ */
+export function pageUrlWithoutQuery(href: string): string {
+  try {
+    const url = new URL(href);
+    url.username = '';
+    url.password = '';
+    url.search = '';
+    url.hash = '';
+    return url.toString();
+  } catch {
+    return href.split(/[?#]/)[0];
+  }
 }

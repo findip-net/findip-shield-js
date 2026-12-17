@@ -2,6 +2,16 @@
 
 All notable changes to this package are documented here.
 
+## Unreleased
+
+### Privacy
+
+- The page URL sent with each event no longer includes the query string or
+  fragment, nor any `user:password@` part. These often carry login tokens,
+  OAuth access tokens, or reset and cart-recovery links with email addresses.
+  UTM parameters and gclid/fbclid presence are still reported separately.
+  FindIP's ingest already drops them for every SDK version.
+
 ## 1.13.2 - 2026-11-22
 
 ### Fixed

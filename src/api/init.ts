@@ -18,7 +18,7 @@ import { inferPageEvent } from '../collectors/url-inference.js';
 import { isGtmPresent } from '../collectors/gtm.js';
 import { hasIdentity, resolveIdentity, type IdentifyOptions } from '../core/identify.js';
 import { trackEvent } from './track.js';
-import { attachEnforcement, resolveFormEvent } from '../core/enforcement.js';
+import { attachEnforcement, resolveFormEvent, takeReportedSubmit } from '../core/enforcement.js';
 import { requestFormSnapshot } from '../core/snapshot.js';
 import { attachSessionField } from '../core/session-field.js';
 import { attachLinkSession, consumeLinkToken } from '../core/link-session.js';
@@ -118,6 +118,8 @@ function setupFormDetection(): void {
   state.formListenersAttached = true;
 
   attachFormListeners((form) => {
+    // The submit-time check (core/enforcement.ts) already sent this submit.
+    if (takeReportedSubmit(form)) return;
     if (!isTrackingAllowed()) return;
 
     const inference = inferFormEvent(form);

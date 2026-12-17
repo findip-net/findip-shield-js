@@ -144,8 +144,16 @@ const OVERRIDE_DETECTION = 'customer_override';
 // Forms whose next submit event must pass through untouched (our own
 // re-submit after a delay or a passed challenge).
 const approved = new WeakSet<HTMLFormElement>();
-// Forms currently counting down / showing a widget.
+// Forms currently counting down / showing a widget / waiting for a verdict.
 const pending = new WeakSet<HTMLFormElement>();
+// Forms whose re-submit must not be reported again: the submit-time check
+// already sent that submit event (init.ts's form listener asks).
+const reportedSubmits = new WeakSet<HTMLFormElement>();
+// The button the visitor clicked, so a re-submit sends its name and value
+// (WooCommerce registers only when `register` is in the POST).
+const submitters = new WeakMap<HTMLFormElement, HTMLElement | null>();
+/** How long a protected form waits for the verdict on its own submit before letting it through. */
+export const SUBMIT_CHECK_TIMEOUT_MS = 2000;
 let attached = false;
 let redirected = false;
 let turnstileLoading: Promise<TurnstileApi | null> | null = null;
@@ -403,6 +411,21 @@ function resolveAction(
   }
 }
 
+/** Consumed by the form-tracking listener: true once for a re-submit the submit-time check already reported. */
+export function takeReportedSubmit(form: HTMLFormElement): boolean {
+  if (!reportedSubmits.has(form)) return false;
+  reportedSubmits.delete(form);
+  return true;
+}
+
+/** Whether this form's response could do anything at all (a monitor-only type never acts, so never waits). */
+function canAct(actions: EnforcementConfig['actions']): boolean {
+  return actions.block !== 'none' || actions.challenge !== 'none' || actions.monitor !== 'none';
+}
+
+type Inference = ReturnType<typeof inferFormEvent>;
+type Resolved = ReturnType<typeof resolveFormEvent>;
+
 function onSubmit(event: Event): void {
   const form = event.target;
   if (!(form instanceof HTMLFormElement)) return;
@@ -411,8 +434,7 @@ function onSubmit(event: Event): void {
     return;
   }
   const config = state.enforcement;
-  if (!config || !state.lastRecommendation || state.challengePassed) return;
-  if (!sourceApplies(config)) return;
+  if (!config || state.challengePassed) return;
 
   const inference = inferFormEvent(form);
   const resolved = resolveFormEvent(form, inference);
@@ -423,13 +445,72 @@ function onSubmit(event: Event): void {
   if (!filter) return;
   const response = responseFor(config, filter);
 
-  const action = resolveAction(config, response.actions);
-  if (!action) return;
+  const action =
+    state.lastRecommendation && sourceApplies(config) ? resolveAction(config, response.actions) : null;
+  // Wait for this submit's own verdict only when the page has no decisive one
+  // yet (none, allow or monitor) and this form's response could act on it.
+  const weakVerdict = !state.lastRecommendation || state.lastRecommendation === 'allow' || state.lastRecommendation === 'monitor';
+  if (!action && !(weakVerdict && canAct(response.actions))) return;
 
   event.preventDefault();
   event.stopImmediatePropagation();
   if (pending.has(form)) return;
+  submitters.set(form, (event as SubmitEvent).submitter ?? null);
 
+  if (action) {
+    act(form, action, resolved, inference, config, response);
+    return;
+  }
+  // Submit-time check (SDK 1.14.0): the verdict on a submit is decided when
+  // Shield sees that submit (a VPN visitor's views are fine, their signup is
+  // not), so a protected form sends its submit now and waits for the answer,
+  // instead of letting it through on the verdict of an earlier view.
+  void checkSubmit(form, resolved, inference, filter);
+}
+
+async function checkSubmit(form: HTMLFormElement, resolved: Resolved, inference: Inference, filter: FormFilter | true): Promise<void> {
+  pending.add(form);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const reply = await Promise.race([
+    trackEvent(resolved.eventName, {
+      source: 'auto_form_detect',
+      auto_detected: true,
+      confidence: resolved.overridden ? 1 : inference.confidence,
+      detection_method: resolved.overridden ? OVERRIDE_DETECTION : inference.detection_method,
+      formMeta: inference.metadata,
+    }),
+    new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), SUBMIT_CHECK_TIMEOUT_MS);
+    }),
+  ]).catch(() => null);
+  if (timer) clearTimeout(timer);
+  pending.delete(form);
+
+  // A reply already went through applyTrackResponse: the verdict and setting are current.
+  const config = state.enforcement;
+  const response = config ? responseFor(config, filter) : null;
+  const action =
+    reply && config && response && !state.challengePassed && sourceApplies(config)
+      ? resolveAction(config, response.actions)
+      : null;
+  if (!action || !config || !response) {
+    // Fail open: no answer in time, or nothing to do. The submit was reported.
+    reportedSubmits.add(form);
+    resubmit(form);
+    return;
+  }
+  debug('Submit-time verdict', state.lastRecommendation);
+  act(form, action, resolved, inference, config, response);
+}
+
+function act(
+  form: HTMLFormElement,
+  action: EnforcementAction,
+  resolved: Resolved,
+  inference: Inference,
+  config: EnforcementConfig,
+  response: FormTypeResponse,
+): void {
   const report = (outcome: EnforcementOutcome, useBeacon = false) =>
     void trackEvent(resolved.eventName, {
       source: 'enforcement',
@@ -664,7 +745,18 @@ function loadTurnstile(): Promise<TurnstileApi | null> {
 
 function resubmit(form: HTMLFormElement): void {
   approved.add(form);
+  const submitter = submitters.get(form) ?? null;
+  submitters.delete(form);
   if (typeof form.requestSubmit === 'function') {
+    try {
+      // With the clicked button, so its name/value is posted like the original submit.
+      if (submitter && submitter.isConnected && (submitter as HTMLButtonElement).form === form) {
+        form.requestSubmit(submitter);
+        return;
+      }
+    } catch {
+      // not a submit button of this form: fall through
+    }
     form.requestSubmit();
   } else {
     form.submit();

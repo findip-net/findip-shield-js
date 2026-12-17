@@ -7,6 +7,8 @@ import {
   isTurnstileSetupError,
   navigation,
   resolveFormEvent,
+  SUBMIT_CHECK_TIMEOUT_MS,
+  takeReportedSubmit,
   type EnforcementConfig,
 } from '../src/core/enforcement';
 import { inferFormEvent } from '../src/collectors/forms';
@@ -121,13 +123,10 @@ describe('enforcement setting and decision', () => {
     expect(state.lastRecommendation).toBe('challenge');
   });
 
-  it('does nothing without a setting or on allow', async () => {
+  it('does nothing without a setting', async () => {
     await boot('block', null);
     const form = signupForm();
     expect(submit(form).defaultPrevented).toBe(false);
-
-    await boot('allow');
-    expect(submit(signupForm()).defaultPrevented).toBe(false);
   });
 
   it('ignores forms outside the scope', async () => {
@@ -581,5 +580,79 @@ describe('floating notice', () => {
     submit(signupForm());
     expect(document.querySelector('.findip-shield-notice-close')).toBeNull();
     vi.useRealTimers();
+  });
+});
+
+describe('submit-time verdict (1.14.0)', () => {
+  // The page's own events are fine; the submit is what Shield judges (a VPN visitor signing up).
+  function fetchSequence(onSubmit: () => Promise<unknown> | unknown, enforcement: EnforcementConfig = CONFIG) {
+    return vi.fn().mockImplementation((url: string, init: RequestInit) => {
+      if (String(url).includes('/identity-key')) {
+        return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({}) } as Response);
+      }
+      const body = JSON.parse(String(init?.body ?? '{}')) as Body;
+      const isSubmit = body.event?.name === 'signup_attempt' && body.event?.source !== 'enforcement';
+      const answer = isSubmit ? onSubmit() : 'allow';
+      return Promise.resolve(answer).then((recommendation) => ({
+        ok: true,
+        json: () => Promise.resolve({ request_id: 'r', risk: { score: 10, level: 'low', recommendation }, enforcement }),
+      } as Response));
+    });
+  }
+
+  async function bootWith(fetchMock: ReturnType<typeof vi.fn>) {
+    vi.stubGlobal('fetch', fetchMock);
+    init({ siteKey: 'pub_test', autoTrack: false, autoDetectForms: false });
+    await trackEvent('page_view', { source: 'auto' });
+    expect(state.lastRecommendation).toBe('allow');
+  }
+
+  const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); };
+
+  it('holds a protected submit, asks for its own verdict and stops it on block', async () => {
+    const fetchMock = fetchSequence(() => 'block');
+    await bootWith(fetchMock);
+    const form = signupForm();
+    const requestSubmit = vi.spyOn(form, 'requestSubmit');
+    expect(submit(form).defaultPrevented).toBe(true);
+    await flush();
+    expect(document.querySelector('.findip-shield-notice')?.textContent).toBe('Blocked by test.');
+    expect(requestSubmit).not.toHaveBeenCalled();
+    const sent = responses(fetchMock).map((b) => `${b.event.name}/${b.event.source}/${b.enforcement?.outcome ?? '-'}`);
+    expect(sent).toContain('signup_attempt/auto_form_detect/-');
+    expect(sent).toContain('signup_attempt/enforcement/blocked');
+  });
+
+  it('lets an allowed submit through with the clicked button, and does not report it twice', async () => {
+    await bootWith(fetchSequence(() => 'allow'));
+    const form = signupForm();
+    const button = form.querySelector('button') as HTMLButtonElement;
+    button.name = 'register';
+    const requestSubmit = vi.spyOn(form, 'requestSubmit').mockImplementation(() => undefined);
+    const event = new Event('submit', { bubbles: true, cancelable: true }) as SubmitEvent;
+    Object.defineProperty(event, 'submitter', { value: button });
+    form.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    await flush();
+    expect(requestSubmit).toHaveBeenCalledWith(button);
+    expect(takeReportedSubmit(form)).toBe(true);
+    expect(takeReportedSubmit(form)).toBe(false);
+  });
+
+  it('fails open when the verdict does not come in time', async () => {
+    await bootWith(fetchSequence(() => new Promise(() => undefined)));
+    vi.useFakeTimers();
+    const form = signupForm();
+    const requestSubmit = vi.spyOn(form, 'requestSubmit').mockImplementation(() => undefined);
+    expect(submit(form).defaultPrevented).toBe(true);
+    await vi.advanceTimersByTimeAsync(SUBMIT_CHECK_TIMEOUT_MS - 1);
+    expect(requestSubmit).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2);
+    expect(requestSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('never holds a form whose response cannot act (monitor only)', async () => {
+    await bootWith(fetchSequence(() => 'block', { ...CONFIG, actions: { block: 'none', challenge: 'none', monitor: 'none' } }));
+    expect(submit(signupForm()).defaultPrevented).toBe(false);
   });
 });

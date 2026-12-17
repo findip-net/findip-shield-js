@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented here.
 
-## Unreleased
+## 1.13.3 - 2026-12-17
 
 ### Privacy
 

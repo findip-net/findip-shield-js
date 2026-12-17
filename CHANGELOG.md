@@ -2,6 +2,26 @@
 
 All notable changes to this package are documented here.
 
+## Unreleased
+
+### Changed
+
+- A protected form now waits for the verdict on its own submit. Shield judges
+  a submit when it sees it (for example a VPN visitor's signup, while their
+  page views are fine), but that answer used to arrive after the form had
+  already gone through, so in-page protection only acted on verdicts from
+  earlier events. When the page has no decisive verdict yet (none, `allow` or
+  `monitor`) and the form's protection can act, the SDK holds the submit, sends
+  it, and stops, challenges or slows it as the answer says. With no answer
+  within 2 seconds the submit goes through. Unprotected forms and
+  monitor-only protections never wait, and the submit is reported once.
+
+### Fixed
+
+- A submit that Shield let through after a delay or a passed challenge now
+  sends the button the visitor clicked, so its name and value reach the server
+  (WooCommerce registers an account only when `register` is in the POST).
+
 ## 1.13.3 - 2026-12-17
 
 ### Privacy

@@ -426,6 +426,14 @@ function canAct(actions: EnforcementConfig['actions']): boolean {
 type Inference = ReturnType<typeof inferFormEvent>;
 type Resolved = ReturnType<typeof resolveFormEvent>;
 
+/** Whether the site protects this form, whatever its response is set to do. */
+export function isProtectedForm(form: HTMLFormElement, resolved: Resolved, inference: Inference): boolean {
+  const config = state.enforcement;
+  const scope = scopeFor(resolved.eventName);
+  if (!config || resolved.ignored || !scope || !config.scope.includes(scope)) return false;
+  return matchingFilter(form, inference.metadata, config.form_filters?.[scope]) !== null;
+}
+
 function onSubmit(event: Event): void {
   const form = event.target;
   if (!(form instanceof HTMLFormElement)) return;

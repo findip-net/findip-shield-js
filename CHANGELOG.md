@@ -2,6 +2,14 @@
 
 All notable changes to this package are documented here.
 
+## 1.14.2 - 2026-12-27
+
+### Changed
+
+- README only: the list of network signals now names the ones Shield reports
+  today (VPN, proxy, Tor, relay and malicious IPs). The SDK's behaviour is the
+  same as 1.14.1, so there is no need to update.
+
 ## 1.14.1 - 2026-12-27
 
 ### Changed

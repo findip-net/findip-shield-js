@@ -126,6 +126,7 @@ Existing files are never overwritten: if the init file is already there, or the 
 `autoDetectForms` is on by default. When a `<form>` is submitted, the SDK reports it as `signup_attempt`, `login_attempt`, `payment_attempt`, `checkout_started`, `lead_submitted` or `password_reset_attempt`, according to the form's fields, its button and the page. Calling `track()` with the same event name for the same submit records it twice, so use one or the other:
 
 - **Detected forms**: add nothing for the attempt. Use `track()` for outcomes the page cannot see, such as `signup_success`, `login_success`, `login_failed` or `payment_failed`.
+- **Chat boxes**: a form with a single message field is reported as `form_submitted` once per page, not once per message. Protect the form or set its type in the dashboard to have every submit reported.
 - **Submits without a submit event**: a button with a click handler and no `<form>`, a multi-step flow, or a form sent with `form.submit()`. Call `track('signup_attempt')` yourself at that point.
 - **Reporting everything yourself**: set `autoDetectForms: false` and call `track()` for every attempt.
 

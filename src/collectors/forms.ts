@@ -88,6 +88,7 @@ const EMAIL_HINTS = /email|e-mail|mail/i;
 const PHONE_HINTS = /phone|tel|mobile|cell/i;
 const PAYMENT_HINTS = /card|cvv|cvc|billing|payment|credit|debit|expir/i;
 const MESSAGE_HINTS = /message|comment|notes|description|inquiry/i;
+const CHAT_HINTS = /message|chat|comment|reply|say something/i;
 const NAME_HINTS = /name|company|organization|org/i;
 
 const SUBMIT_PATTERNS: { pattern: RegExp; type: SubmitTextType; weight: number }[] = [
@@ -336,6 +337,38 @@ export function inferFormEvent(
       : 'form_fields',
     metadata,
   };
+}
+
+/** A box people send many messages from: one text field that asks for a message (attachments aside). */
+function isMessageBox(form: HTMLFormElement): boolean {
+  const fields = getFormFields(form).filter((el) => !(el instanceof HTMLInputElement && el.type === 'file'));
+  const field = fields[0];
+  if (fields.length !== 1 || !field) return false;
+  if (field instanceof HTMLTextAreaElement) return true;
+  return field instanceof HTMLInputElement && field.type === 'text' && CHAT_HINTS.test(getFieldIdentifier(field));
+}
+
+/** Message boxes already reported during this page load, by page path and form. */
+const reportedMessageBoxes = new Set<string>();
+
+/**
+ * True when a submit is one more message from a chat box that was already
+ * reported on this page. A busy chat would otherwise send an event per message
+ * and use up the site's daily events. Only forms Shield does not recognise
+ * qualify: a signup, login, lead or payment submit is always reported.
+ */
+export function isRepeatedMessage(form: HTMLFormElement, eventName: string): boolean {
+  if (eventName !== 'form_submitted' || !isMessageBox(form)) return false;
+  const { form_id, form_name, form_action } = formFingerprint(form);
+  const key = JSON.stringify([getPagePath(), form_id, form_name, form_action]);
+  if (reportedMessageBoxes.has(key)) return true;
+  reportedMessageBoxes.add(key);
+  return false;
+}
+
+/** Test helper. */
+export function resetReportedMessages(): void {
+  reportedMessageBoxes.clear();
 }
 
 export function attachFormListeners(onSubmit: (form: HTMLFormElement) => void): void {

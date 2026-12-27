@@ -2,6 +2,19 @@
 
 All notable changes to this package are documented here.
 
+## Unreleased
+
+### Changed
+
+- A chat box is reported once per page load and page path instead of once per
+  message. A form with a single message field that Shield does not recognise as
+  a signup, login, lead, checkout or payment form used to send a
+  `form_submitted` event for every message, so a busy chat could use up a
+  site's daily events. Forms you protect, or whose type you set in the
+  dashboard, are still reported on every submit, and so is anything you send
+  with `track()`. A custom submit-velocity rule on *other* forms no longer
+  counts repeated messages from an unprotected chat box.
+
 ## 1.14.0 - 2026-12-17
 
 ### Changed

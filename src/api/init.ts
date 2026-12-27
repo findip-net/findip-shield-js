@@ -11,6 +11,7 @@ import { state } from '../core/state.js';
 import {
   attachFormListeners,
   inferFormEvent,
+  isRepeatedMessage,
   observeFormViews,
   scanFormMetadata,
 } from '../collectors/forms.js';
@@ -18,7 +19,7 @@ import { inferPageEvent } from '../collectors/url-inference.js';
 import { isGtmPresent } from '../collectors/gtm.js';
 import { hasIdentity, resolveIdentity, type IdentifyOptions } from '../core/identify.js';
 import { trackEvent } from './track.js';
-import { attachEnforcement, resolveFormEvent, takeReportedSubmit } from '../core/enforcement.js';
+import { attachEnforcement, isProtectedForm, resolveFormEvent, takeReportedSubmit } from '../core/enforcement.js';
 import { requestFormSnapshot } from '../core/snapshot.js';
 import { attachSessionField } from '../core/session-field.js';
 import { attachLinkSession, consumeLinkToken } from '../core/link-session.js';
@@ -126,6 +127,10 @@ function setupFormDetection(): void {
     // The customer's correction (dashboard) beats the heuristics; an ignored
     // form is still counted, as an unrecognised submit.
     const resolved = resolveFormEvent(form, inference);
+    // A chat box is reported once per page, not once per message, unless the
+    // customer protects the form or said what it is.
+    const chosen = (resolved.overridden && !resolved.ignored) || isProtectedForm(form, resolved, inference);
+    if (!chosen && isRepeatedMessage(form, resolved.eventName)) return;
     void trackEvent(resolved.eventName, {
       source: 'auto_form_detect',
       auto_detected: true,

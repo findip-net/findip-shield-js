@@ -4,7 +4,7 @@
 [![CI](https://github.com/findip-net/findip-shield-js/actions/workflows/ci.yml/badge.svg)](https://github.com/findip-net/findip-shield-js/actions/workflows/ci.yml)
 [![license](https://img.shields.io/npm/l/%40findip%2Fshield.svg)](LICENSE)
 
-[FindIP Shield](https://findip.net/docs/shield) adds visitor risk intelligence to a website. The SDK reports VPN, proxy, Tor, relay, hosting, datacenter, malicious-IP, and network signals without collecting form values.
+[FindIP Shield](https://findip.net/docs/shield) adds visitor risk intelligence to a website. The SDK reports VPN, proxy, Tor, relay, malicious-IP, and network signals without collecting form values.
 
 Published on npm as [`@findip/shield`](https://www.npmjs.com/package/@findip/shield). It has no npm dependencies, and the browser build is 52.7 kB minified, 17.6 kB gzipped (1.14.1).
 
@@ -39,7 +39,7 @@ init({ siteKey: 'pub_xxxxxxxxx' });
 
 ### Detect risky signups
 
-The SDK finds the signup form and reports its submit as `signup_attempt`, with the visitor's VPN, proxy, Tor, hosting and malicious-IP signals, a risk score and the reasons behind it. No code beyond `init()`. Report the outcome once your server has answered:
+The SDK finds the signup form and reports its submit as `signup_attempt`, with the visitor's VPN, proxy, Tor and malicious-IP signals, a risk score and the reasons behind it. No code beyond `init()`. Report the outcome once your server has answered:
 
 ```ts
 await track('signup_success');
@@ -74,7 +74,7 @@ await track(ok ? 'login_success' : 'login_failed');
 Every page view is scored. The result is pushed to `window.dataLayer` as `findip_risk_result`, ready for Google Tag Manager and GA4, so you can segment campaigns and conversions by risk level and network type:
 
 ```js
-{ event: 'findip_risk_result', findip_risk_level: 'high', findip_recommendation: 'challenge', findip_is_vpn: true, findip_is_hosting: true /* ... */ }
+{ event: 'findip_risk_result', findip_risk_level: 'high', findip_recommendation: 'challenge', findip_is_vpn: true /* ... */ }
 ```
 
 For signups, logins and payments, [verify the session on your server](https://findip.net/docs/shield/server-verification) before you act. The browser SDK reports risk signals; your server, holding the secret key, makes the decision.

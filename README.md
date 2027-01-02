@@ -6,7 +6,7 @@
 
 [FindIP Shield](https://findip.net/docs/shield) adds visitor risk intelligence to a website. The SDK reports VPN, proxy, Tor, relay, malicious-IP, and network signals without collecting form values.
 
-Published on npm as [`@findip/shield`](https://www.npmjs.com/package/@findip/shield). It has no npm dependencies, and the browser build is 53.8 kB minified, 18.0 kB gzipped (1.15.0).
+Published on npm as [`@findip/shield`](https://www.npmjs.com/package/@findip/shield). It has no npm dependencies, and the browser build is 53.9 kB minified, 18.0 kB gzipped (1.15.0).
 
 Shield returns risk signals, a score and a recommendation for each visit and form submit. The decision stays yours, and the place to make it is your server: see [server verification](https://findip.net/docs/shield/server-verification).
 

@@ -177,6 +177,41 @@ describe('checkSubmit: a submit that is not a form submit', () => {
     expect(await first).toBe(false);
   });
 
+  it('never submits the form itself when a closed check passes late', async () => {
+    await boot({ default: 'challenge' });
+    let pass: (t: string) => void = () => undefined;
+    (window as Window & { turnstile?: unknown }).turnstile = {
+      render: (_el: HTMLElement, o: { callback: (t: string) => void }) => {
+        pass = o.callback;
+        return 'w1';
+      },
+      reset: vi.fn(),
+    };
+    const form = blockCheckout();
+    const first = checkSubmitFor(form, 'checkout');
+    await vi.waitFor(() => expect(notice()).not.toBeNull());
+    await new Promise((r) => setTimeout(r, 0));
+    document.querySelector<HTMLElement>('.findip-shield-notice-close')!.click();
+    expect(await first).toBe(false);
+    pass('tok');
+    await vi.waitFor(() => expect(state.challengePassed).toBe(true));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(form.requestSubmit).not.toHaveBeenCalled();
+    expect(form.submit).not.toHaveBeenCalled();
+  });
+
+  it('closing a check still answers when an older notice was left open', async () => {
+    await boot({ default: 'block' });
+    (window as Window & { turnstile?: unknown }).turnstile = { render: () => 'w1', reset: vi.fn() };
+    const form = blockCheckout();
+    expect(await checkSubmitFor(form, 'checkout')).toBe(false);
+    state.lastRecommendation = 'challenge';
+    const second = checkSubmitFor(form, 'checkout');
+    await new Promise((r) => setTimeout(r, 0));
+    document.querySelector<HTMLElement>('.findip-shield-notice-close')!.click();
+    expect(await Promise.race([second, new Promise((r) => setTimeout(() => r('stuck'), 300))])).toBe(false);
+  });
+
   it("respects the customer's ignore", async () => {
     await boot({ default: 'block' }, { ...CONFIG, form_overrides: [{ path: '/', type: 'ignore' }] });
     expect(await checkSubmitFor(blockCheckout(), 'checkout')).toBe(true);

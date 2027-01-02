@@ -157,6 +157,8 @@ const submitters = new WeakMap<HTMLFormElement, HTMLElement | null>();
 // told true to go ahead or false to stay, instead of the form being submitted.
 const waiting = new WeakMap<HTMLFormElement, (allowed: boolean) => void>();
 const openChecks = new WeakMap<HTMLFormElement, Promise<boolean>>();
+// Forms whose last submit came through checkSubmitFor: the page sends them, never the SDK.
+const sentByPage = new WeakSet<HTMLFormElement>();
 /** How long a protected form waits for the verdict on its own submit before letting it through. */
 export const SUBMIT_CHECK_TIMEOUT_MS = 2000;
 let attached = false;
@@ -483,6 +485,7 @@ function onSubmit(event: Event): void {
   event.preventDefault();
   event.stopImmediatePropagation();
   if (pending.has(form)) return;
+  sentByPage.delete(form);
   submitters.set(form, (event as SubmitEvent).submitter ?? null);
 
   if (plan.action) {
@@ -549,6 +552,8 @@ async function runCheck(form: HTMLFormElement, kind: SubmitKind | undefined): Pr
     }
     return true;
   }
+  removeNotice(form); // an earlier attempt's, whose close button answers nobody
+  sentByPage.add(form);
   return new Promise<boolean>((resolve, reject) => {
     waiting.set(form, resolve);
     if (plan.action) act(form, plan.action, resolved, inference, plan.config, plan.response);
@@ -846,7 +851,8 @@ function settle(form: HTMLFormElement, allowed: boolean): boolean {
 }
 
 function resubmit(form: HTMLFormElement): void {
-  if (settle(form, true)) return;
+  // A check that passes after the visitor closed it has nobody waiting.
+  if (settle(form, true) || sentByPage.has(form)) return;
   approved.add(form);
   const submitter = submitters.get(form) ?? null;
   submitters.delete(form);

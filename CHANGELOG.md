@@ -2,6 +2,18 @@
 
 All notable changes to this package are documented here.
 
+## 1.15.0 - 2027-01-02
+
+### Added
+
+- `FindIP.checkSubmit(form, kind?)` protects a submit that is not a form
+  submit, such as a checkout that sends its order from a button click. It
+  reports the submit as an ordinary one would be, runs the protection set for that form in the dashboard
+  (stop, slow down, Turnstile or redirect) and resolves to `true` to go ahead
+  or `false` to stay. It never rejects, and lets the visitor through when
+  Shield does not answer within 2 seconds. In-page only: confirm decisions
+  that matter on your server.
+
 ## 1.14.2 - 2026-12-27
 
 ### Changed

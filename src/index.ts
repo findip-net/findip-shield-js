@@ -1,5 +1,6 @@
 import { init, identify, autoInitFromScript, version } from './api/init.js';
 import { track } from './api/track.js';
+import { checkSubmitFor } from './core/enforcement.js';
 import { getSession, setConsent } from './api/session.js';
 
 export interface FindIPGlobal {
@@ -8,6 +9,7 @@ export interface FindIPGlobal {
   track: typeof track;
   getSession: typeof getSession;
   setConsent: typeof setConsent;
+  checkSubmit: typeof checkSubmitFor;
   version: string;
 }
 
@@ -17,6 +19,7 @@ const FindIP: FindIPGlobal = {
   track,
   getSession,
   setConsent,
+  checkSubmit: checkSubmitFor,
   version,
 };
 
@@ -30,5 +33,6 @@ if (typeof window !== 'undefined') {
   }
 }
 
-export { init, identify, track, getSession, setConsent, version };
+export { init, identify, track, getSession, setConsent, checkSubmitFor as checkSubmit, version };
 export type { IdentifyOptions } from './core/identify.js';
+export type { SubmitKind } from './core/enforcement.js';

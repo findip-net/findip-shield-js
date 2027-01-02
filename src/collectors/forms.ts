@@ -1,4 +1,4 @@
-import { containsSensitivePattern, isSensitiveFieldName } from '../utils/safe.js';
+import { containsCardDetail, containsSensitivePattern, isSensitiveFieldName } from '../utils/safe.js';
 import { fnv1a } from '../utils/hash.js';
 import { inferPageEvent, mapViewToAttemptEvent, mapViewToPaymentAttempt } from './url-inference.js';
 import { getPagePath, getPageTitle } from './page.js';
@@ -105,8 +105,9 @@ function outlineText(value: string | null | undefined): string | null {
   if (!text) return null;
   const capped = text.length > OUTLINE_TEXT_MAX ? `${text.slice(0, OUTLINE_TEXT_MAX - 1)}…` : text;
   // Anything that looks like a value, even embedded in a sentence: an email,
-  // or a run of seven or more digits (a phone or card number).
-  if (containsSensitivePattern(text) || EMBEDDED_NUMBER.test(text)) return null;
+  // a run of seven or more digits (a phone or card number), or a saved card's
+  // last digits or expiry. Tested on the whole text, before the cap.
+  if (containsSensitivePattern(text) || EMBEDDED_NUMBER.test(text) || containsCardDetail(text)) return null;
   return capped;
 }
 const EMBEDDED_NUMBER = /\d[\d\s().-]{5,}\d/;
@@ -154,8 +155,9 @@ export function scanFormOutline(form: HTMLFormElement): FormOutline | null {
  * How snapshots are rendered; bumped when the picture changes for the same
  * form (a new hash makes Shield ask for a fresh picture of every form once).
  * 2 = 1.9.1: layout-neutral ancestors, embed placeholders, page background, 2×.
+ * 3 = saved-card details covered; the new picture replaces the older one.
  */
-export const SNAPSHOT_FORMAT = 2;
+export const SNAPSHOT_FORMAT = 3;
 
 /** The outline hash: what the form looks like, structurally, in 8 hex characters. */
 export function outlineHash(form: HTMLFormElement, outline: FormOutline | null): string | null {

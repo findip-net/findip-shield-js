@@ -75,6 +75,27 @@ describe('outline hash', () => {
 });
 
 describe('sanitised clone', () => {
+  it('covers the details of a saved card and leaves the live form alone', () => {
+    document.body.innerHTML = `
+      <form id="pay">
+        <label><input type="radio" name="token" value="12345"> Visa ending in 4242 (expires 12/27)</label>
+        <label><input type="radio" name="token"> Mastercard <b>44</b><i>44</i></label>
+        <p>Paying with •••• 1881</p>
+        <select name="saved"><option>Amex 0005</option></select>
+        <input name="n" placeholder="Card 5556">
+        <label>Address line 2 <input name="a2"></label>
+        <input type="submit" value="Pay with 9424">
+      </form>`;
+    const form = document.getElementById('pay') as HTMLFormElement;
+    const before = form.outerHTML;
+    const clone = form.cloneNode(true) as HTMLElement;
+    sanitizeClone(clone, form);
+    expect(clone.outerHTML).not.toMatch(/4242|12\/27|44|1881|0005|5556|9424/);
+    expect(clone.textContent).toContain('Visa ending in •••• (expires ••/••)');
+    expect(clone.textContent).toContain('Address line 2');
+    expect(form.outerHTML).toBe(before);
+  });
+
   it('blanks every value and strips media, leaving labels and placeholders', () => {
     const form = page();
     const clone = form.cloneNode(true) as HTMLElement;

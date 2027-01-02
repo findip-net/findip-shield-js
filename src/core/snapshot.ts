@@ -17,6 +17,7 @@ import type { FormMetadata } from '../collectors/forms.js';
 import { snapshotEndpoint } from './config.js';
 import { state } from './state.js';
 import { debug } from '../utils/logger.js';
+import { containsCardDetail, maskCardDetail, maskDigits } from '../utils/safe.js';
 
 export const SNAPSHOT_MAX_BYTES = 200_000;
 const MAX_WIDTH = 900;
@@ -185,6 +186,30 @@ export function sanitizeClone(node: HTMLElement, live?: HTMLElement): void {
     else el.remove();
   });
   node.querySelectorAll(REMOVED).forEach((el) => el.remove());
+  coverCardDetails(node);
+}
+
+/** Printed text of a saved card ("Visa ending in 4242, expires 12/27") must not be readable in the picture. */
+function coverCardDetails(node: HTMLElement): void {
+  const mask = (root: Node, cover: (text: string) => string) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      const value = text.nodeValue ?? '';
+      const covered = cover(value);
+      if (covered !== value) text.nodeValue = covered;
+    }
+  };
+  // A label can split the number over several elements, so it is judged whole.
+  node.querySelectorAll('label').forEach((label) => {
+    if (containsCardDetail(label.textContent ?? '')) mask(label, maskDigits);
+  });
+  mask(node, maskCardDetail);
+  node.querySelectorAll('[placeholder], input[value], option[label]').forEach((el) => {
+    for (const name of ['placeholder', 'value', 'label']) {
+      const value = el.getAttribute(name);
+      if (value && containsCardDetail(value)) el.setAttribute(name, maskCardDetail(value));
+    }
+  });
 }
 
 /** The page's colour behind the form: the nearest background that is not transparent, white when there is none. */

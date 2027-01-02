@@ -60,3 +60,11 @@ describe('safe context sanitization', () => {
     expect(containsSensitivePattern('gmail.com')).toBe(false);
   });
 });
+
+describe('browser support', () => {
+  it('ships no regex lookbehind, which Safari before 16.4 refuses to parse', () => {
+    const sources = import.meta.glob('../src/**/*.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+    expect(Object.keys(sources).length).toBeGreaterThan(20);
+    for (const [file, source] of Object.entries(sources)) expect(/\(\?<[!=]/.test(source), file).toBe(false);
+  });
+});

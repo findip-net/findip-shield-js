@@ -123,6 +123,27 @@ export function containsSensitivePattern(value: string): boolean {
   return false;
 }
 
+/**
+ * A saved payment method's label, "Visa ending in 4242 (expires 12/27)", in any
+ * language: four digits in a row, or a month/year. Kept in step with the
+ * server's rule (api/src/services/normalize.ts in the Shield backend).
+ * No lookbehind here: Safari before 16.4 refuses the whole script over it.
+ */
+const CARD_DETAIL = /\p{Nd}{4,}|(?:0?[1-9]|1[0-2])\s?\/\s?\p{Nd}{2}/u;
+
+export function containsCardDetail(value: string): boolean {
+  return CARD_DETAIL.test(value);
+}
+
+/** The same text with every digit of such a detail covered. */
+export function maskCardDetail(value: string): string {
+  return value.replace(new RegExp(CARD_DETAIL.source, 'gu'), (match) => maskDigits(match));
+}
+
+export function maskDigits(value: string): string {
+  return value.replace(/\p{Nd}/gu, '•');
+}
+
 export function isSensitiveFieldName(name: string): boolean {
   const lower = name.toLowerCase();
   return (

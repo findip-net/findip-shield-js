@@ -80,6 +80,37 @@ describe('forms', () => {
 });
 
 describe('form outline (SDK 1.8.0)', () => {
+  it.each([
+    'Visa ending in 4242 (expires 12/27)',
+    'Mastercard •••• 4444',
+    'Visa terminant par 4242',
+    'A very long saved payment method name, ending in 4242',
+    'Card expires 1/28',
+  ])('leaves a saved card label out: %s', (label) => {
+    document.body.innerHTML = `
+      <form id="pay">
+        <input type="radio" id="t1" name="wc-payment-token"><label for="t1">${label}</label>
+        <label><input type="radio" name="wc-payment-token"> ${label}</label>
+        <label for="a2">Address line 2</label><input id="a2" name="a2">
+        <button type="submit">Pay with ${label}</button>
+      </form>`;
+    const outline = scanFormOutline(document.getElementById('pay') as HTMLFormElement);
+    expect(outline).toEqual({
+      fields: [
+        { type: 'radio', label: 'wc-payment-token' },
+        { type: 'radio', label: 'wc-payment-token' },
+        { type: 'text', label: 'Address line 2' },
+      ],
+      button: null,
+    });
+  });
+
+  it('keeps ordinary labels with digits', () => {
+    const labels = ['Address line 2', 'Team size 11-50', 'Expiry date (MM/YY)', 'Code (6 digits)', 'Open 24/7?'];
+    document.body.innerHTML = `<form id="f">${labels.map((l) => `<label>${l}<input></label>`).join('')}</form>`;
+    expect(scanFormOutline(document.getElementById('f') as HTMLFormElement)?.fields.map((f) => f.label)).toEqual(labels);
+  });
+
   it('captures field types with their labels and the button text, never values', () => {
     const form = createForm(`
       <form>

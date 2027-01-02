@@ -2,6 +2,15 @@
 
 All notable changes to this package are documented here.
 
+## Unreleased
+
+### Fixed
+
+- Saved-card labels, such as "Visa ending in 4242 (expires 12/27)", no longer
+  reach Shield. The form outline leaves out any label or button text with four
+  digits in a row or a month/year, and the form picture covers those digits.
+  Shield takes a new picture of each form once, replacing the older one.
+
 ## 1.15.0 - 2027-01-02
 
 ### Added

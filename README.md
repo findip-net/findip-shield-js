@@ -6,7 +6,7 @@
 
 [FindIP Shield](https://findip.net/docs/shield) adds visitor risk intelligence to a website. The SDK reports VPN, proxy, Tor, relay, malicious-IP, and network signals without collecting form values.
 
-Published on npm as [`@findip/shield`](https://www.npmjs.com/package/@findip/shield). It has no npm dependencies, and the browser build is 52.7 kB minified, 17.6 kB gzipped (1.14.2).
+Published on npm as [`@findip/shield`](https://www.npmjs.com/package/@findip/shield). It has no npm dependencies, and the browser build is 53.8 kB minified, 18.0 kB gzipped (1.15.0).
 
 Shield returns risk signals, a score and a recommendation for each visit and form submit. The decision stays yours, and the place to make it is your server: see [server verification](https://findip.net/docs/shield/server-verification).
 
@@ -129,6 +129,18 @@ Existing files are never overwritten: if the init file is already there, or the 
 - **Chat boxes**: a form with a single message field is reported as `form_submitted` once per page, not once per message. Protect the form or set its type in the dashboard to have every submit reported.
 - **Submits without a submit event**: a button with a click handler and no `<form>`, a multi-step flow, or a form sent with `form.submit()`. Call `track('signup_attempt')` yourself at that point.
 - **Reporting everything yourself**: set `autoDetectForms: false` and call `track()` for every attempt.
+
+### Protect a submit that is not a form submit
+
+In-page protection acts on a form's `submit` event. If your page sends the form from a button click instead, ask Shield first (1.15.0):
+
+```js
+button.addEventListener('click', async () => {
+  if (await FindIP.checkSubmit(form, 'checkout')) sendOrder();
+});
+```
+
+It reports the submit, runs the protection you set for that form in the dashboard, and resolves to `true` to go ahead or `false` to stay. Shield shows the visitor the message. When Shield does not answer within 2 seconds, it resolves to `true`. The second argument is the kind of form: `signup`, `login`, `checkout`, `lead`, `password_reset` or `other`. Leave it out to let Shield work it out. Don't also call `track()` for the same submit.
 
 ### Identify the visitor
 

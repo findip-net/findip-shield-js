@@ -4,6 +4,7 @@ import { challengePassedInWindowName, refreshSessionId } from './session-ids.js'
 import type { TrackResponse } from './transport.js';
 import { inferFormEvent } from '../collectors/forms.js';
 import { trackEvent } from '../api/track.js';
+import { isTrackingAllowed } from './consent.js';
 import { debug } from '../utils/logger.js';
 
 /**
@@ -152,6 +153,10 @@ const reportedSubmits = new WeakSet<HTMLFormElement>();
 // The button the visitor clicked, so a re-submit sends its name and value
 // (WooCommerce registers only when `register` is in the POST).
 const submitters = new WeakMap<HTMLFormElement, HTMLElement | null>();
+// Submits that are not form submits (checkSubmitFor): who waits for the answer,
+// told true to go ahead or false to stay, instead of the form being submitted.
+const waiting = new WeakMap<HTMLFormElement, (allowed: boolean) => void>();
+const openChecks = new WeakMap<HTMLFormElement, Promise<boolean>>();
 /** How long a protected form waits for the verdict on its own submit before letting it through. */
 export const SUBMIT_CHECK_TIMEOUT_MS = 2000;
 let attached = false;
@@ -434,23 +439,22 @@ export function isProtectedForm(form: HTMLFormElement, resolved: Resolved, infer
   return matchingFilter(form, inference.metadata, config.form_filters?.[scope]) !== null;
 }
 
-function onSubmit(event: Event): void {
-  const form = event.target;
-  if (!(form instanceof HTMLFormElement)) return;
-  if (approved.has(form)) {
-    approved.delete(form);
-    return;
-  }
-  const config = state.enforcement;
-  if (!config || state.challengePassed) return;
+interface SubmitPlan {
+  config: EnforcementConfig;
+  filter: FormFilter | true;
+  response: FormTypeResponse;
+  /** What to do now; null = ask for this submit's own verdict first. */
+  action: EnforcementAction | null;
+}
 
-  const inference = inferFormEvent(form);
-  const resolved = resolveFormEvent(form, inference);
-  if (resolved.ignored) return;
+/** What protection does with this submit; null = nothing, let it go. */
+function planFor(form: HTMLFormElement, resolved: Resolved, inference: Inference): SubmitPlan | null {
+  const config = state.enforcement;
+  if (!config || state.challengePassed || resolved.ignored) return null;
   const scope = scopeFor(resolved.eventName);
-  if (!scope || !config.scope.includes(scope)) return;
+  if (!scope || !config.scope.includes(scope)) return null;
   const filter = matchingFilter(form, inference.metadata, config.form_filters?.[scope]);
-  if (!filter) return;
+  if (!filter) return null;
   const response = responseFor(config, filter);
 
   const action =
@@ -458,22 +462,98 @@ function onSubmit(event: Event): void {
   // Wait for this submit's own verdict only when the page has no decisive one
   // yet (none, allow or monitor) and this form's response could act on it.
   const weakVerdict = !state.lastRecommendation || state.lastRecommendation === 'allow' || state.lastRecommendation === 'monitor';
-  if (!action && !(weakVerdict && canAct(response.actions))) return;
+  if (!action && !(weakVerdict && canAct(response.actions))) return null;
+  return { config, filter, response, action };
+}
+
+function onSubmit(event: Event): void {
+  const form = event.target;
+  if (!(form instanceof HTMLFormElement)) return;
+  if (approved.has(form)) {
+    approved.delete(form);
+    return;
+  }
+  if (!state.enforcement || state.challengePassed) return;
+
+  const inference = inferFormEvent(form);
+  const resolved = resolveFormEvent(form, inference);
+  const plan = planFor(form, resolved, inference);
+  if (!plan) return;
 
   event.preventDefault();
   event.stopImmediatePropagation();
   if (pending.has(form)) return;
   submitters.set(form, (event as SubmitEvent).submitter ?? null);
 
-  if (action) {
-    act(form, action, resolved, inference, config, response);
+  if (plan.action) {
+    act(form, plan.action, resolved, inference, plan.config, plan.response);
     return;
   }
   // Submit-time check (SDK 1.14.0): the verdict on a submit is decided when
   // Shield sees that submit (a VPN visitor's views are fine, their signup is
   // not), so a protected form sends its submit now and waits for the answer,
   // instead of letting it through on the verdict of an earlier view.
-  void checkSubmit(form, resolved, inference, filter);
+  void checkSubmit(form, resolved, inference, plan.filter);
+}
+
+/** The kinds of submit checkSubmitFor() can be told about. */
+export type SubmitKind = Exclude<FormOverrideType, 'ignore'>;
+
+/**
+ * The same protection for a submit that is not a form submit: a page that
+ * sends its form from a button click (WooCommerce's Checkout block) asks here
+ * before it sends. Resolves true to go ahead, false when the visitor was
+ * stopped, redirected or closed the check. Reports the submit as an ordinary
+ * one would be, and never rejects: anything unexpected lets the visitor through.
+ */
+export function checkSubmitFor(form: HTMLFormElement, kind?: SubmitKind): Promise<boolean> {
+  const open = openChecks.get(form);
+  if (open) return open;
+  const check = runCheck(form, kind)
+    .catch((err) => {
+      debug('Submit check failed — failing open', err);
+      return true;
+    })
+    .then((allowed) => {
+      waiting.delete(form);
+      openChecks.delete(form);
+      return allowed;
+    });
+  if (form instanceof HTMLFormElement) openChecks.set(form, check);
+  return check;
+}
+
+async function runCheck(form: HTMLFormElement, kind: SubmitKind | undefined): Promise<boolean> {
+  if (!state.initialized || !isTrackingAllowed()) return true;
+  const inference = inferFormEvent(form);
+  const resolved = resolveFormEvent(form, inference);
+  // The page knows what it sends, so its word beats the heuristics, which only
+  // refine it (checkout_started or payment_attempt). The customer's beats both.
+  const named = kind ? SUBMIT_EVENT_BY_TYPE[kind] : undefined;
+  if (named && !resolved.overridden && !resolved.ignored && scopeFor(resolved.eventName) !== scopeFor(named)) {
+    resolved.eventName = named;
+  }
+
+  const plan = planFor(form, resolved, inference);
+  if (!plan) {
+    // Nothing protects it: reported like any form submit, if the site reports those.
+    if (state.config?.autoDetectForms) {
+      void trackEvent(resolved.eventName, {
+        source: 'auto_form_detect',
+        auto_detected: true,
+        confidence: resolved.overridden ? 1 : inference.confidence,
+        detection_method: resolved.overridden ? OVERRIDE_DETECTION : inference.detection_method,
+        formMeta: inference.metadata,
+        useBeacon: true,
+      });
+    }
+    return true;
+  }
+  return new Promise<boolean>((resolve, reject) => {
+    waiting.set(form, resolve);
+    if (plan.action) act(form, plan.action, resolved, inference, plan.config, plan.response);
+    else checkSubmit(form, resolved, inference, plan.filter).catch(reject);
+  });
 }
 
 async function checkSubmit(form: HTMLFormElement, resolved: Resolved, inference: Inference, filter: FormFilter | true): Promise<void> {
@@ -503,7 +583,7 @@ async function checkSubmit(form: HTMLFormElement, resolved: Resolved, inference:
       : null;
   if (!action || !config || !response) {
     // Fail open: no answer in time, or nothing to do. The submit was reported.
-    reportedSubmits.add(form);
+    if (!waiting.has(form)) reportedSubmits.add(form);
     resubmit(form);
     return;
   }
@@ -552,6 +632,7 @@ function act(
     case 'stop':
       showNotice(form, message, { dismissible: true });
       report('blocked');
+      settle(form, false);
       return;
     case 'redirect':
       if (redirectUrl) {
@@ -560,6 +641,7 @@ function act(
         showNotice(form, message, { dismissible: true });
         report('blocked');
       }
+      settle(form, false);
       return;
     case 'slow':
       slowDown(form, slowSeconds, slowMessage, () => report('delayed'));
@@ -623,7 +705,10 @@ function challenge(
   // closing frees the form so the next submit starts a fresh check.
   const notice = showNotice(form, challengeMessage, {
     dismissible: true,
-    onDismiss: () => pending.delete(form),
+    onDismiss: () => {
+      pending.delete(form);
+      settle(form, false);
+    },
   });
   const container = document.createElement('div');
   container.className = `${NOTICE_CLASS}-widget`;
@@ -751,7 +836,17 @@ function loadTurnstile(): Promise<TurnstileApi | null> {
   return turnstileLoading;
 }
 
+/** Answers a waiting checkSubmitFor(); false when nobody waits (an ordinary form submit). */
+function settle(form: HTMLFormElement, allowed: boolean): boolean {
+  const done = waiting.get(form);
+  if (!done) return false;
+  waiting.delete(form);
+  done(allowed);
+  return true;
+}
+
 function resubmit(form: HTMLFormElement): void {
+  if (settle(form, true)) return;
   approved.add(form);
   const submitter = submitters.get(form) ?? null;
   submitters.delete(form);
